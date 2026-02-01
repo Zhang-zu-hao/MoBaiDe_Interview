@@ -1,0 +1,239 @@
+
+
+这是笔试题:
+【腾讯文档】python 笔试题 说明:
+1.目的:考查对文档内容的掌握程度以及解耦开发思想的应用
+2.完成时间:题目设计为20分钟内可完成，最长不超过3小时
+3.AI辅助:如有疑问，可以向AI提问尝试获取解答
+4.聊天记录:请按要求导出与AI的对话记录(工作必备技能)
+5.建议反馈:欢迎提出建议，有效建议将增加最终得分
+提交方式:请把答案上传到自己的【腾讯文档】中，分享链接给我(选择"所有人可查看")。
+祝你答题顺利!
+
+python笔试题
+
+考题背景
+在现代软件开发中，AI编程和自动化工具的应用越来越广泛。为了提高工作效率和代码质量，我们需要掌握如何利用这些工具来自动化常见的任务。本考题旨在通过一个实际的编程任务，考察您对AI编程和自动化工具的理解和应用能力。
+
+考题要求
+1.复制脚本：将提供的 `read_cursor_chat.py` 脚本复制到本地。
+import sqlite3
+import json
+from datetime import datetime, timedelta
+import os
+from collections import defaultdict
+
+def format_timestamp(timestamp):
+    """格式化时间戳"""
+    try:
+        if len(str(timestamp)) > 10:
+            timestamp = timestamp / 1000
+        return datetime.fromtimestamp(timestamp)
+    except:
+        return None
+
+def identify_role(obj):
+    """识别消息角色"""
+    # 根据内容特征判断是用户还是AI
+    text = obj.get('text', '').strip()
+    if not text:
+        return 'unknown'
+    
+    # AI回复通常包含代码块或特定格式
+    if '```' in text or 'Here' in text or 'Let' in text:
+        return 'assistant'
+    # 用户消息通常更简短或包含问题
+    else:
+        return 'user'
+
+def read_cursor_chat():
+    try:
+        db_path = r"C:\Users\24657\AppData\Roaming\Cursor\User\globalStorage\stata.vscdb"
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+
+        conversations = []
+        for table in ['ItemTable', 'cursorDiskKV']:
+            cursor.execute(f"SELECT key, value FROM {table}")
+            rows = cursor.fetchall()
+            conversations.extend(rows)
+        
+        # 用于存储按主题分组的消息
+        chat_topics = defaultdict(list)
+        
+        # 获取3天前的时间戳
+        one_days_ago = datetime.now() - timedelta(days=3)
+
+        def extract_messages(obj, parent_key='', timestamp=None, topic=None):
+            if isinstance(obj, dict):
+                # 获取当前对象的时间戳
+                current_timestamp = None
+                for time_key in ['timestamp', 'messageTime', 'time', 'createdAt', 'created_at']:
+                    if time_key in obj:
+                        current_timestamp = obj[time_key]
+                        break
+                
+                # 如果没有找到时间戳，使用父级时间戳
+                if current_timestamp is None:
+                    current_timestamp = timestamp
+
+                # 获取主题信息
+                current_topic = obj.get('topic', 
+                                      obj.get('title',
+                                      obj.get('name', topic)))
+
+                # 检查是否有messages数组
+                if 'messages' in obj and isinstance(obj['messages'], list):
+                    for msg in obj['messages']:
+                        if isinstance(msg, dict):
+                            try:
+                                msg_time = msg.get('timestamp', current_timestamp)
+                                formatted_time = format_timestamp(msg_time)
+                                if formatted_time and formatted_time >= three_days_ago:
+                                    role = msg.get('role', identify_role(msg))
+                                    text = msg.get('text', '').strip()
+                                    if text:
+                                        message = {
+                                            'time': formatted_time,
+                                            'role': role,
+                                            'content': text,
+                                            'topic': current_topic or '未分类对话'
+                                        }
+                                        chat_topics[message['topic']].append(message)
+                            except Exception as e:
+                                continue
+
+                # 处理常规的text字段
+                if 'text' in obj and obj['text']:
+                    formatted_time = format_timestamp(current_timestamp)
+                    if formatted_time and formatted_time >= one_days_ago:
+                        role = obj.get('role', identify_role(obj))
+                        message = {
+                            'time': formatted_time,
+                            'role': role,
+                            'content': str(obj['text']).strip(),
+                            'topic': current_topic or '未分类对话'
+                        }
+                        chat_topics[message['topic']].append(message)
+
+                # 递归处理其他字段
+                for k, v in obj.items():
+                    if isinstance(v, (dict, list)) and k != 'messages':  # 避免重复处理messages
+                        try:
+                            extract_messages(v, k, current_topic, current_timestamp)
+                        except Exception:
+                            pass
+            
+            elif isinstance(obj, list):
+                for item in obj:
+                    extract_messages(item, parent_key, timestamp, topic)
+
+        # 提取消息
+        for key, value in conversations:
+            try:
+                if isinstance(value, str):
+                    data = json.loads(value)
+                    extract_messages(data)
+            except json.JSONDecodeError:
+                continue
+            except Exception as e:
+                print(f"处理记录时出错: {str(e)}")
+                continue
+
+        # 创建输出目录和文件
+        output_dir = "cursor_chat_exports"
+        os.makedirs(output_dir, exist_ok=True)
+        output_file = os.path.join(output_dir, f'cursor_chat_history_{datetime.now().strftime("%Y%m%d_%H%M%S")}.md')
+
+        # TODO: 请实现以下功能
+        # 1. 将chat_topics中的消息按时间排序
+        # 2. 将排序后的消息写入到output_file文件中
+        # 3. 文件格式要求：
+        #    - 每个主题作为一级标题（# 主题名）
+        #    - 每条消息包含时间和角色作为二级标题（## 时间 - 角色）
+        #    - 消息内容直接写在二级标题下方
+        #    - 每条消息之间用"---"分隔
+        # 4. 注意处理可能出现的异常情况
+        
+        # 在此处编写代码
+        # ...
+
+    except sqlite3.Error as e:
+        print(f"数据库错误: {e}")
+    except Exception as e:
+        print(f"程序执行出错: {e}")
+    finally:
+        if 'conn' in locals():
+            conn.close()
+
+if __name__ == "__main__":
+    read_cursor_chat()
+
+
+2. 环境配置：根据本地环境（如Python版本、依赖库等）对脚本进行必要的修改，确保脚本能够成功运行。
+3.调试处理：脚本中存在一些异常bug，需要调试处理，修复。
+a.例如：数据库路径，读取数据问题，消息时间问题，排序问题等
+4.功能开发：脚本中已完成大部分功能，需要在此基础上完成数据写入Markdown文档并保存到本地的功能开发。
+5.场景：在工作中，目前需要导出你和AI的对话记录，方便大家相互查看记录，查询问题和相互学习；提示使用AI的经验
+6.提醒：安装cursor和AI对话后，cursor会创建对应的【对话记录数据库】。请勿自己创建数据库，需要读取cursor的【对话记录数据库】
+6. 提交内容：
+ 提交修改后完整的脚本代码。
+ 导出和Cursor对话记录的Markdown文档。
+ 提交设计思路和研发过程的文档。
+
+提交内容要求
+通过笔试要求：成功导出和AI对话的15条记录即可通过
+1. 提交修改后完整的脚本代码
+确保脚本能够成功运行，并完成所有功能。
+2. 导出和Cursor对话记录的Markdown文档
+ 每个主题作为一级标题（`# 主题名`）。
+ 每条消息包含时间和角色作为二级标题（`## 时间 - 角色`）。
+ 消息内容直接写在二级标题下方。
+ 每条消息之间用"---"分隔。
+
+3. 提交设计思路和研发过程的文档
+ 设计思路的详细描述：从整体需求出发，逐步细化每个功能模块的设计。
+ 各个功能模块的详细设计：明确每个模块的输入、输出和处理逻辑。
+ 研发过程中遇到的问题及解决方案：记录在开发过程中遇到的问题及解决方法。
+ 测试结果和性能评估：提供测试结果和性能评估。
+
+
+提交要求
+ 时间限制：预计20分钟内完成，最长时间限制为3小时。
+ 提交方式：将上述3项内容分别，【全选，复制粘贴】整理到【自己新创建】的腾讯文档中，发给面试人员；注分享请选择【所有人可查看】
+
+
+
+流程和基础信息
+
+准备工具
+ Cursor编辑器：下载地址：https://www.trycursor.com/
+ 推荐使用QQ邮箱注册。
+ Cursor的详细教程文档，请上网搜索查询
+ AI模型推荐使用：auto 模型（如下截图），如果这个模型不行，请切换一下，可以使用的免费的模型就写，我们没有限制要求的。【请务必登录】	
+¡
+脚本运行结果文档示例
+ 示例格式：
+  # 主题1
+  ## 2024-10-10 10:00:00 - 用户
+  这是用户的消息内容。
+  ---
+  ## 2024-10-10 10:05:00 - AI
+  这是AI的回复内容。
+
+设计思路和研发过程
+
+设计思路
+1. 自顶向下的设计思路：从整体需求出发，逐步细化每个功能模块的设计。
+2. 自底向上的开发过程：从最底层的模块开始开发，逐步完成每一项功能模块，之后再拼接在一起。
+3. 模块化设计：确保每个模块的独立性和可测试性。
+
+研发过程
+1. 环境配置：确保本地环境满足脚本运行的要求。
+2. 脚本调试：修复脚本中的异常bug，确保脚本能够正常运行。
+3. 功能开发：在脚本中实现数据写入Markdown文档的功能。
+4. 测试验证：对脚本进行测试，确保功能正常。
+5. 文档撰写：撰写设计思路和研发过程的文档。
+
+
+希望以上内容能够帮助您顺利完成考题！如果有任何问题，请随时与我联系。
